@@ -104,7 +104,7 @@ MIP_TITLES = {"ANT": "Anterior MIP", "LAT": "Left lateral MIP"}
 SNAP_THRESHOLD = 0.5   # samples below this fraction of the line maximum do not pull the snapped point
 CLICK_TOLERANCE_PX = 5
 RING_POINTS = 48   # control points of the ROI outline circle in each MIP
-DEFAULT_ROI_RADIUS_MM = 55.0      # heart ROI of a new study (also the half size of the output volumes)
+DEFAULT_ROI_RADIUS_MM = 65.0      # heart ROI of a new study (also the half size of the output volumes)
 DEFAULT_AXIS_AZIMUTH_DEG = 45.0   # starting long axis: from patient left toward anterior ...
 DEFAULT_AXIS_ELEVATION_DEG = -25.0   # ... and this far toward inferior
 MAX_ELEVATION_DEG = 80.0          # the long axis stays within this of the transaxial plane
@@ -119,6 +119,7 @@ HALF_LENGTH_MIN_MM = 8.0           # ... at least this (mm) ...
 HALF_LENGTH_MAX_SHARE = 1.5        # ... at most this share of the radius
 MASK_SEMI_AXIS_MIN_MM = 5.0        # mask ellipsoid: range of its semi-axes
 MASK_SEMI_AXIS_MAX_MM = 150.0
+AUTO_ROI_MARGIN_MM = 15.0         # automatic ROI: at least this far beyond the farthest epicardium found
 PREVIEW_OPACITY = 0.7              # opacity of the preview
 
 
@@ -1147,6 +1148,13 @@ class ProcessingLane(VTKObservationMixin):
         logging.info(f"MPI: {node.GetName()}: {found['message']} (confidence {found['confidence']:.2f}). "
                      "Candidates:\n" + details)
         center = np.asarray(found["center"], dtype=float)
+        if found.get("reach"):   # the sphere takes in the whole myocardium found, with a margin
+            radius = float(np.clip(max(self.logic.radius, found["reach"] + AUTO_ROI_MARGIN_MM),
+                                   self.widget.RADIUS_MIN, self.widget.RADIUS_MAX))
+            if radius > self.logic.radius:
+                self.logic.radius = radius
+                self.halfLength = {"TA": HALF_LENGTH_LONG_SHARE * radius, "VLA": HALF_LENGTH_LONG_SHARE * radius,
+                                   "SA": HALF_LENGTH_SA_SHARE * radius}
         self.logic.center = center
         self.logic.longAxis = unit(found["u"])
         self.logic.roll = 0.0

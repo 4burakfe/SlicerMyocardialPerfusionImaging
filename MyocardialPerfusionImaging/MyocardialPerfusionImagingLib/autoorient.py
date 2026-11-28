@@ -475,9 +475,15 @@ def findLeftVentricle(array, ijkToWorld, radius=55.0, prior=None, params=None, r
     if np.dot(u, prior) < math.cos(math.radians(80.0)):
         confidence *= 0.5
         message += "; unusual axis direction"
+    reach = None   # farthest epicardium from the center (mm): the ROI must take it in
+    try:
+        reach = wallLib.wallReach(wallLib.fitWall(volume.sample, center, u, rollZeroW(u), radius, fitParams), center)
+        message += f"; wall reaches {reach:.0f} mm from the center"
+    except Exception:
+        pass
     return {"center": center, "u": _unit(u), "w": rollZeroW(_unit(u)), "confidence": float(confidence),
             "message": message, "candidate": best, "confident": confidence >= MIN_CONFIDENCE,
-            "candidates": found[:6]}
+            "candidates": found[:6], "reach": reach}
 
 
 def describeCandidates(found, count=6):

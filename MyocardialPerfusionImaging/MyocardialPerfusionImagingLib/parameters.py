@@ -117,7 +117,7 @@ STEP_PARAMETERS = {
           tooltip="A sequence with more frames is not taken as a gated study"),
     ],
     "processing": [
-        P("roiRadius", "Heart ROI radius", 55.0, "MPIProcessing:DEFAULT_ROI_RADIUS_MM", 10.0, 150.0, 1.0, 0, " mm",
+        P("roiRadius", "Heart ROI radius", 65.0, "MPIProcessing:DEFAULT_ROI_RADIUS_MM", 10.0, 150.0, 1.0, 0, " mm",
           "Radius of the heart ROI of a new study (also the half size of the output volumes)", "Heart ROI"),
         P("snapThreshold", "Click snapping threshold", 0.5, "MPIProcessing:SNAP_THRESHOLD", 0.0, 1.0, 0.05, 2,
           tooltip="A MIP click snaps to the count-weighted center along the projection line; samples below this "
