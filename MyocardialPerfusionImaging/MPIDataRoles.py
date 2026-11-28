@@ -293,6 +293,20 @@ class MPIDataRolesWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         if any(self.gatedOnlyToOffer()):
             qt.QTimer.singleShot(0, self.offerSumGates)   # after the table is shown
 
+    # --- Castor DICOM Browser handoff ----------------------------------------------------------------------
+    # Optional: only Castor calls it (see Resources/Castor/handoff.json), after loading series for this module;
+    # nodesByRole maps the roles of handoff.json to the loaded nodes. Without Castor nothing changes here.
+    def castorHandoff(self, nodesByRole):
+        """Castor loaded studies for Tarvos ('studies'): detect them now (roles guessed from the names, as after
+        any load) and make the first of them the active study."""
+        self.refreshStudies()
+        loaded = {node.GetID() for nodes in nodesByRole.values() for node in nodes}
+        for row, study in enumerate(self.studies):
+            nodes = [n for n in (study.staticNode, study.gatedNode) if n is not None]
+            if any(n.GetID() in loaded for n in nodes):
+                self.studiesTable.selectRow(row)
+                break
+
     # --- gated studies without a static image -------------------------------------------------------
     def gatedOnlyToOffer(self):
         """Gated-only studies (no static image) whose sequence the user was not asked about yet."""

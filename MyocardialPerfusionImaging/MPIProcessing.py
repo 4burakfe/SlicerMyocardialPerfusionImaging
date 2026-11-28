@@ -11,8 +11,10 @@ Workflow
     1. Opening Processing loads the active study (set in Data roles or the workflow toolbar) into a
        layout of two fixed parallel-projection MIPs on the left and a 2x3 grid of slices:
            left   anterior MIP (top) and left lateral MIP (bottom) of the whole volume, upright.
-                  Click either to place the spherical heart ROI: the point goes to the count-weighted
-                  center along the projection line. Drag the yellow point to move it (parallel to
+                  The heart ROI and the axes are found automatically when the study opens
+                  (MyocardialPerfusionImagingLib/autoorient.py); when the left ventricle is not found
+                  clearly, click either MIP to place the spherical heart ROI: the point goes to the
+                  count-weighted center along the projection line. Drag the yellow point to move it (parallel to
                   the screen) and the orange point to resize it.
            row 1  cropped views around the ROI with one axis line each  -> adjust the axes
                     transaxial       : line sets the long axis direction in the transaxial plane
@@ -517,8 +519,8 @@ class MPIProcessingLogic(ScriptedLoadableModuleLogic):
 # One study on the processing screen
 # ---------------------------------------------------------------------------
 def studyTitle(node):
-    role, guessed = studiesLib.studyRole(node)
-    return f"{role}{'?' if guessed else ''} · {node.GetName()}"
+    role, _ = studiesLib.studyRole(node)   # a guessed role reads like a confirmed one
+    return f"{role} · {node.GetName()}"
 
 
 def keepPointsMovableInMip(display):
@@ -589,6 +591,7 @@ class ProcessingLane(VTKObservationMixin):
         self.outputGeometry = {}
         self.hint = NO_STUDY_HINT
         self.angleText = "-"
+        self.autoAxis = None         # long axis found automatically (Reset axes goes back to it)
 
     def title(self):
         return studyTitle(self.inputNode) if self.inputNode is not None else ""
@@ -1111,6 +1114,61 @@ class ProcessingLane(VTKObservationMixin):
             self.annotationActors.append((renderer, actor))
             view.scheduleRender()
 
+    def autoPlace(self):
+        """Place the heart ROI and the axes from the left ventricle found in the study (autoorient). True when
+        it was found clearly enough; otherwise nothing changes and the user places the ROI by hand."""
+        node = self.inputNode
+        if node is None or not self.centerNode or node.GetImageData() is None:
+            return False
+        found = None
+        qt.QApplication.setOverrideCursor(qt.QCursor(qt.Qt.WaitCursor))
+        try:
+            from MyocardialPerfusionImagingLib import autoorient
+            ijkToRas = vtk.vtkMatrix4x4()
+            node.GetIJKToRASMatrix(ijkToRas)
+            localToWorld = vtk.vtkMatrix4x4()
+            vtk.vtkMatrix4x4.Invert(worldToLocalMatrix(node), localToWorld)
+            ijkToWorld = slicer.util.arrayFromVTKMatrix(localToWorld) @ slicer.util.arrayFromVTKMatrix(ijkToRas)
+            resolution = studiesLib.SYSTEM_RESOLUTION_MM.get(studiesLib.modality(node), 15.0)
+            found = autoorient.findLeftVentricle(
+                slicer.util.arrayFromVolume(node), ijkToWorld, radius=self.logic.radius,
+                prior=autoorient.priorAxis(DEFAULT_AXIS_AZIMUTH_DEG, DEFAULT_AXIS_ELEVATION_DEG),
+                params={"resolution": resolution})
+        except Exception:
+            logging.warning("MPI: automatic heart ROI failed:\n" + traceback.format_exc())
+        finally:
+            qt.QApplication.restoreOverrideCursor()
+        details = autoorient.describeCandidates(found["candidates"]) if found else ""
+        if not found or not found["confident"]:
+            logging.warning(f"MPI: no clear left ventricle in {node.GetName()}: "
+                            + (f"{found['message']} (confidence {found['confidence']:.2f})" if found else "nothing found")
+                            + " - place the ROI by hand. Candidates:\n" + details)
+            return False
+        logging.info(f"MPI: {node.GetName()}: {found['message']} (confidence {found['confidence']:.2f}). "
+                     "Candidates:\n" + details)
+        center = np.asarray(found["center"], dtype=float)
+        self.logic.center = center
+        self.logic.longAxis = unit(found["u"])
+        self.logic.roll = 0.0
+        self.autoAxis = self.logic.longAxis.copy()
+        self.viewCenter = center.copy()
+        self._updating = True
+        try:
+            self.centerNode.RemoveAllControlPoints()
+            self.centerNode.AddControlPoint(vtk.vtkVector3d(*[float(x) for x in center]))
+        finally:
+            self._updating = False
+        self.setPlacingRoi(False)
+        if not self.roiPlaced:
+            self.onRoiPlaced()
+        self.hint = ("<b>Heart ROI and axes found automatically.</b> Check the axis lines in the top row and drag "
+                     "them if needed (Reset axes goes back to the found ones). To place the ROI by hand, press "
+                     "Place heart ROI and click the LV center in a MIP.")
+        self.widget.refreshPanel(self)
+        self.updateGeometry()
+        self.updateWindowLevel()
+        return True
+
     def startPlacingRoi(self):
         if not self.centerNode:
             return
@@ -1371,7 +1429,10 @@ class ProcessingLane(VTKObservationMixin):
         self.updateWindowLevel()
 
     def onResetAxes(self):
+        """Back to the axes found automatically, or to the typical axes when there are none."""
         self.logic.resetAxes()
+        if self.autoAxis is not None:
+            self.logic.longAxis = self.autoAxis.copy()
         r = self.logic.radius
         self.halfLength = {"TA": HALF_LENGTH_LONG_SHARE * r, "VLA": HALF_LENGTH_LONG_SHARE * r, "SA": HALF_LENGTH_SA_SHARE * r}
         self.updateGeometry()
@@ -1812,7 +1873,8 @@ class MPIProcessingWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
                 self.mode = mode
                 self.activateLayout()
                 for lane in started:
-                    lane.startPlacingRoi()
+                    if not lane.autoPlace():   # the LV and its axes found automatically, else a click
+                        lane.startPlacingRoi()
             except Exception as e:
                 slicer.util.errorDisplay(f"Could not start processing: {e}", detailedText=traceback.format_exc())
         elif showLayout:
@@ -2033,6 +2095,39 @@ class MPIProcessingTest(ScriptedLoadableModuleTest):
         self.setUp()
         self.test_SnapAlongLine()
         self.test_DualLayout()
+        self.test_AutoOrient()
+
+    def test_AutoOrient(self):
+        """A blurred LV shell beside a hotter liver and a hot gut loop: autoorient finds the LV (not the liver or
+        the gut) and its long axis within a few degrees."""
+        from MyocardialPerfusionImagingLib import autoorient
+        n, spacing = 64, 6.0
+        ijkToWorld = np.diag([-spacing, -spacing, spacing, 1.0])
+        ijkToWorld[:3, 3] = -ijkToWorld[:3, :3] @ np.full(3, n / 2.0)
+        k, j, i = np.mgrid[0:n, 0:n, 0:n]
+        points = np.stack([i, j, k], axis=-1).reshape(-1, 3).astype(float) @ ijkToWorld[:3, :3].T + ijkToWorld[:3, 3]
+        u = autoorient.priorAxis(60.0, -35.0)
+        center = np.array([-20.0, 10.0, 20.0])
+        d = points - center
+        z = d @ u
+        rho = np.linalg.norm(d - z[:, None] * u, axis=1)
+        cap = np.sqrt((rho / 25.0) ** 2 + (np.maximum(z, 0.0) / 40.0) ** 2)
+        wall = np.where(z <= 0, np.abs(rho - 25.0) < 5.0, np.abs(cap - 1.0) * 25.0 < 5.0) & (z >= -35.0)
+        array = 100.0 * wall
+        array += 150.0 * ((((points[:, 0] - 70.0) / 70.0) ** 2 + ((points[:, 1] - 10.0) / 60.0) ** 2
+                           + ((points[:, 2] + 60.0) / 50.0) ** 2) < 1.0)            # liver, hotter than the heart
+        array += 120.0 * (np.linalg.norm(points - (center + [10.0, 20.0, -90.0]), axis=1) < 15.0)   # gut
+        array = array.reshape(n, n, n)
+        for axis in range(3):
+            array = (np.roll(array, -1, axis) + array + np.roll(array, 1, axis)) / 3.0
+        found = autoorient.findLeftVentricle(array.astype(np.float32), ijkToWorld, params={"resolution": 15.0})
+        self.assertIsNotNone(found)
+        self.assertTrue(found["confident"], found["message"])
+        offset = found["center"] - center
+        self.assertLess(float(np.linalg.norm(offset - np.dot(offset, u) * u)), 5.0)
+        angle = math.degrees(math.acos(float(np.clip(np.dot(found["u"], u), -1.0, 1.0))))
+        self.assertLess(angle, 10.0)
+        self.delayDisplay(f"Automatic LV: axis {angle:.1f} deg off, {found['message']}")
 
     def _obliqueLogic(self):
         logic = MPIProcessingLogic()

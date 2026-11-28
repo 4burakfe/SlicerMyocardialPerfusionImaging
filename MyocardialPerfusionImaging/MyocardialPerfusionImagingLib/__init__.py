@@ -6,6 +6,7 @@ step modules (MPIDataRoles, MPIProcessing, MPIMyocardium, MPIReview, MPIGatedQC,
     views       layouts and slice/3D view helpers
     display     colour maps, in-memory slice images and the slice panel of the result screen
     myocardium  LV wall fit of the static study and of every gate frame (numpy only)
+    autoorient  automatic heart ROI and long axis for Processing (numpy only, uses myocardium)
     gating      ECG gating information and per-frame count checks of Gated QC
     studies     study roles (stress, rest, ...) and gated sequence recognition/pairing
     session     active study shared by the modules, workflow steps
@@ -26,7 +27,7 @@ import traceback
 SETTINGS_ROOT = "MyocardialPerfusionImaging"
 LEGACY_SETTINGS_ROOT = "MyocardialPerfusionSPECT"   # name of the extension before the rename
 
-SUBMODULES = ("geometry", "myocardium", "gating", "resampling", "views", "colortables", "display", "studies", "session", "case", "widgets", "dicomexport", "toolbar", "parameters")  # dependency order
+SUBMODULES = ("geometry", "myocardium", "autoorient", "gating", "resampling", "views", "colortables", "display", "studies", "session", "case", "widgets", "dicomexport", "toolbar", "parameters")  # dependency order
 
 
 def reloadInDeveloperMode():

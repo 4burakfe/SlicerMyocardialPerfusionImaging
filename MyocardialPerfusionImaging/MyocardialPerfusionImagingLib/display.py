@@ -26,7 +26,7 @@ from MyocardialPerfusionImagingLib.views import ORIENTATIONS, ORIENTATION_TITLES
 # ---------------------------------------------------------------------------
 DEFAULT_GRID_ROWS = 2
 DEFAULT_GRID_COLUMNS = 12
-MOSAIC_PANEL_VERSION = 14  # bump when SliceMosaicPanel changes, so a reload replaces the old panel
+MOSAIC_PANEL_VERSION = 15  # bump when SliceMosaicPanel changes, so a reload replaces the old panel
 
 # (combo label, color node name or ID); the first one is the default. "MPI ..." tables are this
 # extension's own (colortables.py), made in the scene when first used.
@@ -64,6 +64,9 @@ NORMALIZATION_TIP = (
     "Set again when a study or its myocardium changes; move the window by hand after that as usual")
 MIN_VISIBLE_SLICES = 8   # a row scrolls past its last slice (black tiles) until this many slices are left
 REFIT_DELAY_MS = 1000    # wait after the last resize before the slice tiles are fitted and made again
+# Painted rows and charts kept for a cine: every frame's row is composed once, the cine then only swaps pixmaps
+STRIP_CACHE_BYTES = 256 * 1024 * 1024   # per slice panel
+CHART_CACHE_ENTRIES = 64                # per chart: one pixmap per frame marked
 
 
 # ---------------------------------------------------------------------------
@@ -274,6 +277,15 @@ class BoundedCache:
 _MISSING = object()
 
 
+class _Keep:
+    """Holds objects alive next to a cached value (their ids are in its key) without counting toward the
+    cache budget (imageBytes sees no image here)."""
+    __slots__ = ("items",)
+
+    def __init__(self, items):
+        self.items = items
+
+
 def packMask(mask):
     """Boolean mask -> (shape, bits): 8 times smaller in a cache."""
     mask = np.asarray(mask, dtype=bool)
@@ -386,6 +398,10 @@ class SliceMosaicPanel:
         self.titles = {}       # logical row -> title
         self.strips = {}       # logical row -> [strip keys] (one strip, or one per grid row when split)
         self.stripKeys = None  # strip layout built (to rebuild only when it changes)
+        # Painted strips kept by the tiles they show (cacheStrips, set by an owner that plays a cine over tiles it
+        # keeps: each frame's strips are painted once, then only swapped). The owner clears it with new tiles.
+        self.cacheStrips = False
+        self.stripCache = BoundedCache(STRIP_CACHE_BYTES)
         self.setRowKeys([(name, ORIENTATION_TITLES[name]) for name in ORIENTATIONS])
 
     # --- rows and strips ----------------------------------------------------------------
@@ -558,6 +574,7 @@ class SliceMosaicPanel:
             self.paintRow(strip)
 
     def clear(self):
+        self.stripCache.clear()
         self.pairRows = False
         self.setRowKeys([(name, ORIENTATION_TITLES[name]) for name in ORIENTATIONS])
         for name in ORIENTATIONS:
@@ -577,6 +594,17 @@ class SliceMosaicPanel:
         # Paint in device pixels, so the label shows the pixmap 1:1 on scaled displays
         tileDevice = int(round(tile * ratio))
         gapDevice = int(round(gap * ratio))
+        # The same tiles at the same size were painted before (a cine going round): show that pixmap again.
+        # The key holds the tile images by id; the cache entry keeps them alive, so an id cannot be reused.
+        key = None
+        if self.cacheStrips:
+            shownTiles = list(row["tiles"][:rows * columns])
+            key = (strip, tileDevice, gapDevice, rows, columns, round(ratio, 4),
+                   tuple((0 if q is None else id(q), number) for q, number in shownTiles))
+            cached = self.stripCache.get(key)
+            if cached is not None:
+                label.setPixmap(cached[0])
+                return
         pixmap = qt.QPixmap(tileDevice * columns + gapDevice * (columns - 1),
                             tileDevice * rows + gapDevice * (rows - 1))
         pixmap.fill(qt.QColor(0, 0, 0))
@@ -606,6 +634,8 @@ class SliceMosaicPanel:
             pixmap.setDevicePixelRatio(ratio)
         except Exception:
             pass
+        if key is not None:
+            self.stripCache[key] = (pixmap, _Keep(shownTiles))
         label.setPixmap(pixmap)
 
     # --- color legend ---------------------------------------------------------------
@@ -940,6 +970,9 @@ class CurveChart:
         self.pointLabels = {}   # {index: text} written above the points of the first series (ED, ES)
         self.overlayText = ""   # large text in the top left corner of the plot (e.g. the EF)
         self.fromZero = False   # "absolute": the y axis starts at 0 (volumes)
+        self._revision = 0      # bumped by setCurves / clear: the pixmaps cached for the marker are dropped
+        self._cacheState = None
+        self._cache = {}        # marker -> pixmap, for one state (curves, texts, size): a cine only swaps them
         self.label = qt.QLabel()
         self.label.setSizePolicy(qt.QSizePolicy.Ignored, qt.QSizePolicy.Ignored)
         self.label.setMinimumSize(80, 60)
@@ -957,6 +990,7 @@ class CurveChart:
             self.series.append((name, values, color, legend, dashed))
         self.titleText, self.message, self.mode = titleText, message, mode
         self.band, self.unit, self.xTitle = float(band), unit, xTitle
+        self._revision += 1
         self.paint()
 
     def setMarker(self, index):
@@ -985,11 +1019,24 @@ class CurveChart:
         return out
 
     def paint(self):
+        """Paint the chart, or show the pixmap painted before for this marker when nothing else changed."""
         label = self.label
         ratio = devicePixelRatio(label)
         rect = label.contentsRect()
         if rect.width() < 40 or rect.height() < 40:
             return
+        state = (self._revision, rect.width(), rect.height(), round(ratio, 4), self.titleText, self.message,
+                 self.mode, self.band, self.unit, self.xTitle, self.overlayText, self.fromZero,
+                 tuple(sorted(self.pointLabels.items())), tuple(self.labels))
+        if state != self._cacheState:
+            self._cacheState, self._cache = state, {}
+        cached = self._cache.get(self.marker)
+        if cached is not None:
+            label.setPixmap(cached)
+            return
+        self._paintNow(label, ratio, rect)
+
+    def _paintNow(self, label, ratio, rect):
         width, height = int(round(rect.width() * ratio)), int(round(rect.height() * ratio))
         pixmap = qt.QPixmap(width, height)
         pixmap.fill(qt.QColor(0, 0, 0))
@@ -1140,6 +1187,9 @@ class CurveChart:
             pixmap.setDevicePixelRatio(ratio)
         except Exception:
             pass
+        if len(self._cache) >= CHART_CACHE_ENTRIES:
+            self._cache = {}
+        self._cache[self.marker] = pixmap
         self.label.setPixmap(pixmap)
 
     def _onEvent(self, obj, event):

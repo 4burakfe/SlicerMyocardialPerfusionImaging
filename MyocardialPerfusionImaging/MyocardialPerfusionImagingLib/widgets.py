@@ -104,8 +104,8 @@ class StudyPairSelector:
                 combo.clear()
                 combo.addItem("(none)")
                 for node in candidates:
-                    role, guessed = studiesLib.studyRole(node)
-                    combo.addItem(f"{role}{'?' if guessed else ''} · {node.GetName()}")
+                    role, _ = studiesLib.studyRole(node)   # a guessed role reads like a confirmed one
+                    combo.addItem(f"{role} · {node.GetName()}")
                 current = pair.get(slot)
                 combo.setCurrentIndex(self._ids.index(current.GetID()) if current is not None
                                       and current.GetID() in self._ids else 0)

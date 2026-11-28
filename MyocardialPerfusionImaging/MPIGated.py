@@ -130,6 +130,10 @@ EF_WINDOW = (-50.0, 100.0, 0.0, 80.0)    # range and default window of the regio
 DEFAULT_EF_REFERENCE = "fixed"        # regional EF: a wedge grows or shrinks with a heart that moves as a whole
 DEFAULT_EF_CUT = "base"                  # regional EF: wallLib.REGIONAL_EF_CUTS
 DEFAULT_FPS = 8
+# Grid step (mm) of the beating 3D walls: coarser than the static shell (MPIMyocardium.SHELL_SPACING_MM), as the
+# gated frames are noisier and every frame's wall is drawn translucent (depth peeling) at the cine rate: about
+# 2.5 times fewer triangles to draw and upload per frame, 4-5 times faster to build, with the same smoothing.
+GATED_SHELL_SPACING_MM = 2.0
 VOLUME_COLOR = (255, 200, 80)
 LABEL_DISTANCE_MM = 45.0
 DEFAULT_WALL_COLORMAP = "Inferno"  # 3D wall colors (its own setting, not taken over from Perfusion)
@@ -388,7 +392,7 @@ class GatedReviewData:
             return self.surfaces[index]
         import MPIMyocardium
         from vtk.util import numpy_support
-        polyData = MPIMyocardium.wallShellPolyData(self.result(index), self.frame)
+        polyData = MPIMyocardium.wallShellPolyData(self.result(index), self.frame, spacing=GATED_SHELL_SPACING_MM)
         points = numpy_support.vtk_to_numpy(polyData.GetPoints().GetData())
         maximum = self.staticMaximum
         # the rays through the frame's wall points carry the static wall's counts: perfusion colours
@@ -425,6 +429,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.normalizedFor = None  # (normalization, scale, studies shown) the window tops were last set for
         self.staticSamples = {}    # study ID -> (key, sampler of the volume the wall was detected on)
         self.surfaceKeys = {}      # slot -> key of the 3D models made for its data
+        self._surfaceModels = {}   # slot -> beating wall model last found (surfaceModel)
         self.ghostLayers = {STRESS: GhostLayer(), REST: GhostLayer()}
         self.slotLabels = []       # (QLabel, slot, template) of the panel labels naming a study by its role
         self.grids = {"single": [DEFAULT_GRID_ROWS, DEFAULT_GRID_COLUMNS], "dual": [1, DEFAULT_GRID_COLUMNS]}
@@ -991,6 +996,14 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
     def exit(self):
         self.playButton.checked = False
         self.cameraLink.unlink()
+        self.dropStripCaches()
+
+    def dropStripCaches(self):
+        """Free the painted slice rows of the cine (made again on the next round)."""
+        for attribute in (MOSAIC_STATE, MOSAIC2_STATE):
+            panel = existingPanel(attribute)
+            if panel is not None and hasattr(panel, "stripCache"):
+                panel.stripCache.clear()
 
     @staticmethod
     def panelAttributes():
@@ -1653,6 +1666,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         if any(p is None for p, _, _ in panels.values()) or not self.onScreen() or self.kind() == "plots":
             return
         for panel, groups, _ in panels.values():
+            panel.cacheStrips = True   # the cine swaps the painted rows of every frame (painted once each)
             panel.pairRows = len(self.slots()) > 1
             panel.setRowKeys(self.rowKeys(groups))
         fixed = self.representative()
@@ -1666,6 +1680,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         qc = self.qcWidget()
         synced = self.synced() and not fixed   # each study's own apical / mid / basal thirds
         mappings = {name: self.syncMapping(name) for name in ORIENTATIONS} if synced else {}
+        rebuilt = False
         for slot, data in self.shown():
             windows = self.sliceWindows(data)
             for name in ORIENTATIONS:
@@ -1693,6 +1708,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
                 cached = self.tiles.get((slot, name))
                 if cached and cached[0] == key:
                     continue
+                rebuilt = True
                 valid = [k for k in shown if 0 <= k < count]
                 title = f"{self.studyTitle(slot)}  ·  {ORIENTATION_TITLES[name]}"
                 if valid and fixed:
@@ -1721,6 +1737,10 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
                     frames.append([(images[k], number) if k in images else (None, None)
                                    for k, number in zip(shown, numbers)])
                 self.tiles[(slot, name)] = (key, frames, title)
+        if rebuilt:   # the rows painted from the old tiles are of no more use
+            for panel, _, _ in panels.values():
+                if hasattr(panel, "stripCache"):
+                    panel.stripCache.clear()
         low, high = self.windowRange.minimumValue, self.windowRange.maximumValue
         for panel, _, _ in panels.values():
             panel.setLegend(table, low, high)
@@ -1885,9 +1905,17 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
                 if node.GetAttribute("MPI.GatedReviewView") == viewTag]
 
     def surfaceModel(self, slot):
-        """The beating wall of a study's 3D view (the ED reference is not a model: see GhostLayer)."""
-        return next((n for n in self.viewNodes(gatedTags(slot)["3d"]) if n.GetAttribute("MPI.Surface") == "gated"),
-                    None)
+        """The beating wall of a study's 3D view (the ED reference is not a model: see GhostLayer). Remembered,
+        so the cine does not search the scene every frame."""
+        tag = gatedTags(slot)["3d"]
+        cache = self._surfaceModels
+        node = cache.get(slot)
+        if (node is not None and node.GetScene() is slicer.mrmlScene and node.GetAttribute("MPI.Surface") == "gated"
+                and node.GetAttribute("MPI.GatedReviewView") == tag):
+            return node
+        node = next((n for n in self.viewNodes(tag) if n.GetAttribute("MPI.Surface") == "gated"), None)
+        cache[slot] = node
+        return node
 
     def refresh3D(self, slot, show=True):
         """The wall of every frame (made once), the floating wall labels and the camera of the static wall."""
@@ -2269,7 +2297,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
             corner.SetMinimumFontSize(9)
             corner.GetTextProperty().SetColor(0.9, 0.9, 0.9)
             corner.SetVisibility(True)
-            view.forceRender()
+            view.scheduleRender()   # coalesced with the render the new frame's wall asks for (cine: one per frame)
         except Exception:
             logging.debug("MPI: no corner annotation in this 3D view:\n" + traceback.format_exc())
 

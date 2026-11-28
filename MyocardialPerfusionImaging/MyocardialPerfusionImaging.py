@@ -272,6 +272,15 @@ class MyocardialPerfusionImagingWidget(ScriptedLoadableModuleWidget, VTKObservat
         if notifyStep:
             session.setCurrentStep(key)
 
+    def castorHandoff(self, nodesByRole):
+        """Castor DICOM Browser loaded studies for Tarvos: open Data roles here (the step modules are hidden, so
+        Castor selects this hub) and let it detect them. Not used without Castor."""
+        self.showStep("roles")
+        rolesWidget = self._pythonWidget(self.stepPanels.get("roles"))
+        handoff = getattr(rolesWidget, "castorHandoff", None)
+        if callable(handoff):
+            handoff(nodesByRole)
+
     def enter(self):
         self.limitPanelWidth(True)
         self.showStep(session.currentStep(), notifyStep=False)

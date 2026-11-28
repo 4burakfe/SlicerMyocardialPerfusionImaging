@@ -8,6 +8,7 @@ set(MODULE_PYTHON_SCRIPTS
   ${MODULE_NAME}Lib/__init__.py
   ${MODULE_NAME}Lib/geometry.py
   ${MODULE_NAME}Lib/myocardium.py
+  ${MODULE_NAME}Lib/autoorient.py
   ${MODULE_NAME}Lib/gating.py
   ${MODULE_NAME}Lib/resampling.py
   ${MODULE_NAME}Lib/views.py
@@ -26,6 +27,7 @@ set(MODULE_PYTHON_RESOURCES
   Resources/Icons/${MODULE_NAME}.png
   Resources/Images/banner.jpg
   Resources/Images/logo.png
+  Resources/Castor/handoff.json
   )
 
 slicerMacroBuildScriptedModule(

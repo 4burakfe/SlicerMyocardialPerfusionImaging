@@ -1,0 +1,75 @@
+{
+  "castorHandoff": 1,
+  "program": "Tarvos",
+  "logo": "../Images/logo.png",
+  "apps": [
+    {
+      "id": "tarvos.mpi",
+      "title": "Myocardial perfusion",
+      "module": "MyocardialPerfusionImaging",
+      "priority": 40,
+      "boost": [
+        {
+          "text": "card|kardi|\\bmyo|miyo|myocard|miyokard|mibi|sestamibi|tetrofosmin|myoview|thallium|tl-?201|rb-?82|rubid|ammonia|\\bnh3\\b|amonyak|stres|\\brest\\b|dinlen|istirahat|\\bmpi\\b|\\blvef\\b",
+          "score": 50
+        },
+        {
+          "text": "gate|gspect|\\bgtd\\b",
+          "score": 50
+        }
+      ],
+      "roles": [
+        {
+          "role": "studies",
+          "required": true,
+          "multiple": true,
+          "match": [
+            {
+              "modality": [
+                "NM",
+                "PT"
+              ],
+              "kind": [
+                "spect-gated",
+                "pet-gated"
+              ],
+              "notText": "\\bmip\\b|screen ?(shot|capture)|secondary capture|\\breport\\b|rapor|dose ?(info|report)|protocol|scout|topogram|localizer|surview"
+            },
+            {
+              "modality": [
+                "NM",
+                "PT"
+              ],
+              "kind": [
+                "spect",
+                "pet-static"
+              ],
+              "text": "card|kardi|\\bmyo|miyo|myocard|miyokard|mibi|sestamibi|tetrofosmin|myoview|thallium|tl-?201|rb-?82|rubid|ammonia|\\bnh3\\b|amonyak|stres|\\brest\\b|dinlen|istirahat|\\bmpi\\b|\\blvef\\b",
+              "notText": "\\bmip\\b|screen ?(shot|capture)|secondary capture|\\breport\\b|rapor|dose ?(info|report)|protocol|scout|topogram|localizer|surview"
+            },
+            {
+              "modality": [
+                "NM"
+              ],
+              "kind": [
+                "spect-projections-gated"
+              ],
+              "notText": "\\bmip\\b|screen ?(shot|capture)|secondary capture|\\breport\\b|rapor|dose ?(info|report)|protocol|scout|topogram|localizer|surview"
+            },
+            {
+              "modality": [
+                "NM"
+              ],
+              "kind": [
+                "spect-projections"
+              ],
+              "text": "card|kardi|\\bmyo|miyo|myocard|miyokard|mibi|sestamibi|tetrofosmin|myoview|thallium|tl-?201|rb-?82|rubid|ammonia|\\bnh3\\b|amonyak|stres|\\brest\\b|dinlen|istirahat|\\bmpi\\b|\\blvef\\b",
+              "notText": "\\bmip\\b|screen ?(shot|capture)|secondary capture|\\breport\\b|rapor|dose ?(info|report)|protocol|scout|topogram|localizer|surview"
+            }
+          ]
+        }
+      ],
+      "handoff": "castorHandoff"
+    }
+  ]
+}
