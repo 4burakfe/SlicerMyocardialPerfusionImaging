@@ -13,6 +13,11 @@ Recognition
               Dynamic PET extension (GatedPET.Gate) are always recognised.
               A MultiVolume (e.g. gated PET loaded by the MultiVolume importer: one volume with a frame
               per gate) is copied once into such a sequence (convertMultiVolumes), placed next to it.
+    summed    a static made by summing the gates (DICOM SPECT Recon of a gated series:
+              SPECTRecon.StaticFrom "sum of N gates"; or Create static from gates: MPI.SummedFromGates)
+              is left out when an ungated static of the same acquisition (SPECTRecon.AcquisitionStart)
+              is in the scene, e.g. GE saves the gated and the static TOMO as two series. The ungated
+              static is then the perfusion study and gets the gated sequence.
     pairing   a gated sequence goes with the static volume that has the same reconstruction
               (SPECTRecon.AcquisitionStart), else the same subject hierarchy study folder and the
               longest common name, else the same grid.
@@ -173,6 +178,21 @@ def commonPrefixLength(a, b):
             break
         n += 1
     return n
+
+
+def isSummedGates(staticFrom="", summedFromGates=""):
+    """True for a static image made by summing the gates of a gated acquisition."""
+    return bool(summedFromGates) or (staticFrom or "").strip().lower().startswith("sum of")
+
+
+def replacedSummedStatics(statics):
+    """IDs of summed-gate statics that an ungated static of the same acquisition replaces.
+
+    statics: dicts with id, acquisition (SPECTRecon.AcquisitionStart or ""), summed (bool) and
+    excluded (bool, role None). Without a known acquisition nothing is replaced."""
+    ungated = {s["acquisition"] for s in statics
+               if s["acquisition"] and not s["summed"] and not s.get("excluded")}
+    return {s["id"] for s in statics if s["summed"] and s["acquisition"] in ungated}
 
 
 def pairGated(statics, gateds):
@@ -472,8 +492,13 @@ def gatedSequences():
     return found
 
 
-def staticVolumes():
-    """SPECT or PET scalar volumes that are not sequence proxies or outputs of this module."""
+_REPLACED_LOGGED = set()   # summed-gate statics already reported as replaced
+
+
+def staticVolumes(keepReplaced=False):
+    """SPECT or PET scalar volumes that are not sequence proxies or outputs of this module.
+    A summed-gate static is left out when an ungated static of the same acquisition is there
+    (replacedSummedStatics), unless keepReplaced."""
     slicer = _slicer()
     volumes = []
     for node in slicer.util.getNodesByClass("vtkMRMLScalarVolumeNode"):
@@ -488,7 +513,19 @@ def staticVolumes():
         if not looksLikeEmission(node.GetImageData(), modality(node)):
             continue
         volumes.append(node)
-    return volumes
+    if keepReplaced:
+        return volumes
+    replaced = replacedSummedStatics([
+        {"id": node.GetID(), "acquisition": node.GetAttribute("SPECTRecon.AcquisitionStart") or "",
+         "summed": isSummedGates(node.GetAttribute("SPECTRecon.StaticFrom"),
+                                 node.GetAttribute("MPI.SummedFromGates")),
+         "excluded": isExcluded(node)} for node in volumes])
+    for node in volumes:
+        if node.GetID() in replaced and node.GetID() not in _REPLACED_LOGGED:
+            _REPLACED_LOGGED.add(node.GetID())
+            logging.info(f"MPI: {node.GetName()} is the sum of the gates; the ungated static of the same "
+                         "acquisition is used for perfusion")
+    return [node for node in volumes if node.GetID() not in replaced]
 
 
 def _describeStatic(node):

@@ -2327,6 +2327,27 @@ class MPIProcessingTest(ScriptedLoadableModuleTest):
         summed = studiesLib.sumGates(sequences["Stress OSEM AC SC gated"])
         self.assertTrue(np.allclose(slicer.util.arrayFromVolume(summed), 36.0))
         self.assertIsNone(summed.GetAttribute("SPECTRecon.Gate"))
+
+        # GE saves the gated and the static TOMO as two series: the summed-gate recon gives way to the ungated static
+        self.assertTrue(studiesLib.isSummedGates("sum of 8 gates"))
+        self.assertTrue(studiesLib.isSummedGates("", "8"))
+        self.assertFalse(studiesLib.isSummedGates("", ""))
+        self.assertEqual(studiesLib.replacedSummedStatics([
+            {"id": "tomo", "acquisition": "t", "summed": False},
+            {"id": "gate", "acquisition": "t", "summed": True},
+            {"id": "alone", "acquisition": "u", "summed": True},
+            {"id": "unknown", "acquisition": "", "summed": True}]), {"gate"})
+        self.assertEqual(studiesLib.replacedSummedStatics([
+            {"id": "tomo", "acquisition": "t", "summed": False, "excluded": True},
+            {"id": "gate", "acquisition": "t", "summed": True}]), set())
+        sgate = slicer.util.addVolumeFromArray(gate * 36, name="SGATEGate OSEM NC")
+        sgate.SetAttribute("SPECTRecon.AcquisitionStart", "2026-01-01T10:00:00")
+        sgate.SetAttribute("SPECTRecon.StaticFrom", "sum of 8 gates")
+        found = {study.name: study for study in studiesLib.scanStudies()}
+        self.assertNotIn(sgate.GetName(), found)
+        self.assertNotIn(summed.GetName(), found)
+        self.assertIs(found["Stress OSEM AC SC"].gatedNode, sequences["Stress OSEM AC SC gated"])
+        self.assertIn(sgate, studiesLib.staticVolumes(keepReplaced=True))
         self.delayDisplay("Studies test passed")
 
     def test_DualLayout(self):
