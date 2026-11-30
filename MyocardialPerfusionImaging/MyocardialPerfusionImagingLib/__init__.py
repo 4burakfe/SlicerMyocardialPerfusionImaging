@@ -13,6 +13,8 @@ step modules (MPIDataRoles, MPIProcessing, MPIMyocardium, MPIReview, MPIGatedQC,
     case        case (patient) name and ID from the DICOM headers, mixed-patient warning
     widgets     coloured action buttons
     dicomexport saving: scene (.mrb), screenshot, screen and scene as DICOM (toolbar buttons)
+    reportpdf   the A4 report layout (as the Mergen / Taranis reports)
+    report      the perfusion / gated report as PDF or DICOM pages (toolbar buttons)
     toolbar     workflow toolbar (shown while the hub is open)
     parameters  adjustable constants of every step (Advanced parameters, Save parameters / Restore defaults)
 """
@@ -27,7 +29,7 @@ import traceback
 SETTINGS_ROOT = "MyocardialPerfusionImaging"
 LEGACY_SETTINGS_ROOT = "MyocardialPerfusionSPECT"   # name of the extension before the rename
 
-SUBMODULES = ("geometry", "myocardium", "autoorient", "gating", "resampling", "views", "colortables", "display", "studies", "session", "case", "widgets", "dicomexport", "toolbar", "parameters")  # dependency order
+SUBMODULES = ("geometry", "myocardium", "autoorient", "gating", "resampling", "views", "colortables", "display", "studies", "session", "case", "widgets", "dicomexport", "reportpdf", "report", "toolbar", "parameters")  # dependency order
 
 
 def reloadInDeveloperMode():

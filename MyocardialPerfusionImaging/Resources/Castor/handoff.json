@@ -2,6 +2,7 @@
   "castorHandoff": 1,
   "program": "Tarvos",
   "logo": "../Images/logo.png",
+  "save": {"program": "Tarvos", "modules": ["MyocardialPerfusionImaging", "MPIDataRoles", "MPIProcessing", "MPIMyocardium", "MPIReview", "MPIGatedQC", "MPIGated"], "function": "MyocardialPerfusionImagingLib.dicomexport.castorSave"},
   "apps": [
     {
       "id": "tarvos.mpi",

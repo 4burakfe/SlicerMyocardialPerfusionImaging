@@ -15,13 +15,15 @@ Recognition
               per gate) is copied once into such a sequence (convertMultiVolumes), placed next to it.
     summed    a static made by summing the gates (DICOM SPECT Recon of a gated series:
               SPECTRecon.StaticFrom "sum of N gates"; or Create static from gates: MPI.SummedFromGates)
-              is left out when an ungated static of the same acquisition (SPECTRecon.AcquisitionStart)
-              is in the scene, e.g. GE saves the gated and the static TOMO as two series. The ungated
-              static is then the perfusion study and gets the gated sequence.
+              is left out when an ungated static of the same acquisition (SPECTRecon.AcquisitionStart
+              within ACQUISITION_MATCH_SEC) is in the scene: GE saves the gated and the static TOMO as two
+              series, Mediso AnyScan as two files of one series. The ungated static is then the perfusion
+              study and gets the gated sequence.
     pairing   a gated sequence goes with the static volume that has the same reconstruction
               (SPECTRecon.AcquisitionStart), else the same subject hierarchy study folder and the
               longest common name, else the same grid.
-    role      guessed from the volume / series / study names (English and Turkish keywords); the
+    role      None for a volume of a known modality other than NM / PT (screen captures, CT...);
+              else guessed from the volume / series / study names (English and Turkish keywords); the
               user confirms or changes it in the Studies table. When the PET tracer is known
               (Radiopharmaceutical / Radionuclide attributes of the DICOM Gated / Dynamic PET extension,
               else the DICOM header) it
@@ -39,12 +41,14 @@ import traceback
 # built-in default; a value saved with Save parameters overrides it until Restore defaults.
 # ---------------------------------------------------------------------------
 ROLES = ("Stress", "Rest", "Redistribution", "Viability", "Other", "None")
-EXCLUDED_ROLE = "None"   # set in Data roles to leave a volume out of the analysis (never guessed)
+EXCLUDED_ROLE = "None"   # left out of the analysis: set in Data roles, or guessed for a known non-PET/SPECT modality
 UNKNOWN_ROLE = "Other"
 
 ROLE_ATTRIBUTE = "MPI.StudyRole"
 GATED_ATTRIBUTE = "MPI.GatedSequence"
 FROM_MULTIVOLUME_ATTRIBUTE = "MPI.FromMultiVolume"   # on a sequence made from a MultiVolume: its ID
+
+ACQUISITION_MATCH_SEC = 120.0   # starts this close are one acquisition (vendors stamp gated / static files apart)
 
 MIN_GATES = 4
 MAX_GATES = 32
@@ -83,6 +87,11 @@ def tracerKind(*texts):
         if text and re.search(pattern, text):
             return kind
     return ""
+
+
+def isEmissionModality(modalityValue):
+    """False only for a known modality that is not SPECT / PET (OT, SC, CT, MR...): its role is None."""
+    return not modalityValue or modalityValue in EMISSION_MODALITIES
 
 
 def guessRole(*texts, tracer=""):
@@ -156,13 +165,21 @@ def studyRole(node):
         return stored, False
     if node is None:
         return UNKNOWN_ROLE, True
+    if not isEmissionModality(modality(node)):
+        return EXCLUDED_ROLE, True
     return guessRole(node.GetName(), _seriesDescription(node), _shParentAndStudyName(node)[1],
                      tracer=tracer(node)), True
 
 
 def isExcluded(node):
-    """True for a volume given the role None in Data roles."""
-    return node is not None and node.GetAttribute(ROLE_ATTRIBUTE) == EXCLUDED_ROLE
+    """True for a volume given the role None in Data roles, or not yet given a role and of a known
+    modality other than SPECT / PET."""
+    if node is None:
+        return False
+    stored = node.GetAttribute(ROLE_ATTRIBUTE)
+    if stored in ROLES:
+        return stored == EXCLUDED_ROLE
+    return not isEmissionModality(modality(node))
 
 
 def looksGated(*texts):
@@ -180,6 +197,29 @@ def commonPrefixLength(a, b):
     return n
 
 
+def _acquisitionTime(text):
+    import datetime
+    try:
+        return datetime.datetime.fromisoformat((text or "").strip().replace("Z", ""))
+    except ValueError:
+        return None
+
+
+def sameAcquisition(a, b, toleranceSec=ACQUISITION_MATCH_SEC):
+    """True when two SPECTRecon.AcquisitionStart values (ISO date-time) are one acquisition: equal, or
+    within toleranceSec (a gated and a static file of one scan can be stamped a second or so apart)."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    ta, tb = _acquisitionTime(a), _acquisitionTime(b)
+    if ta is None or tb is None:
+        return False
+    if (ta.tzinfo is None) != (tb.tzinfo is None):
+        ta, tb = ta.replace(tzinfo=None), tb.replace(tzinfo=None)
+    return abs((ta - tb).total_seconds()) <= toleranceSec
+
+
 def isSummedGates(staticFrom="", summedFromGates=""):
     """True for a static image made by summing the gates of a gated acquisition."""
     return bool(summedFromGates) or (staticFrom or "").strip().lower().startswith("sum of")
@@ -190,9 +230,10 @@ def replacedSummedStatics(statics):
 
     statics: dicts with id, acquisition (SPECTRecon.AcquisitionStart or ""), summed (bool) and
     excluded (bool, role None). Without a known acquisition nothing is replaced."""
-    ungated = {s["acquisition"] for s in statics
-               if s["acquisition"] and not s["summed"] and not s.get("excluded")}
-    return {s["id"] for s in statics if s["summed"] and s["acquisition"] in ungated}
+    ungated = [s["acquisition"] for s in statics
+               if s["acquisition"] and not s["summed"] and not s.get("excluded")]
+    return {s["id"] for s in statics
+            if s["summed"] and any(sameAcquisition(s["acquisition"], a) for a in ungated)}
 
 
 def pairGated(statics, gateds):
@@ -212,7 +253,7 @@ def pairGated(statics, gateds):
             used.add(chosen)
 
     def score(static, gated):
-        if static["acquisition"] and static["acquisition"] == gated["acquisition"]:
+        if sameAcquisition(static["acquisition"], gated["acquisition"]):
             return (3, commonPrefixLength(static["name"], gated["name"]))
         sameFolder = static["parent"] is not None and static["parent"] == gated["parent"]
         prefix = commonPrefixLength(static["name"], gated["name"])
@@ -305,6 +346,8 @@ def modality(node):
     value = (node.GetAttribute("DICOM.Modality") or "").strip().upper()
     if value:
         return value
+    if node.GetAttribute("SPECTRecon.SourceFile") or node.GetAttribute("SPECTRecon.Gate"):
+        return "NM"   # reconstructed by DICOM SPECT Recon: no DICOM.instanceUIDs of its own
     slicer = _slicer()
     try:
         uids = (node.GetAttribute("DICOM.instanceUIDs") or "").split()
@@ -589,6 +632,8 @@ def scanStudies():
         stored = node.GetAttribute(ROLE_ATTRIBUTE)
         if stored in ROLES:
             role, guessed = stored, False
+        elif not isEmissionModality(modality(node)):
+            role, guessed = EXCLUDED_ROLE, True   # screen capture, CT...: not a perfusion study
         else:
             role = guessRole(node.GetName(), description["series"], description["study"],
                              sequence.GetName() if sequence else "",
@@ -601,8 +646,12 @@ def scanStudies():
         if seq.GetID() in used:
             continue
         stored = seq.GetAttribute(ROLE_ATTRIBUTE)
-        role = stored if stored in ROLES else guessRole(seq.GetName(), _seriesDescription(first),
-                                                        tracer=tracer(first))
+        if stored in ROLES:
+            role = stored
+        elif not isEmissionModality(modality(first)):
+            role = EXCLUDED_ROLE
+        else:
+            role = guessRole(seq.GetName(), _seriesDescription(first), tracer=tracer(first))
         studies.append(Study(None, seq, role, stored not in ROLES, n))
     return studies
 

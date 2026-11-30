@@ -2348,6 +2348,23 @@ class MPIProcessingTest(ScriptedLoadableModuleTest):
         self.assertNotIn(summed.GetName(), found)
         self.assertIs(found["Stress OSEM AC SC"].gatedNode, sequences["Stress OSEM AC SC gated"])
         self.assertIn(sgate, studiesLib.staticVolumes(keepReplaced=True))
+        # Mediso AnyScan: gated and static TOMO in one series, their starts stamped about a second apart
+        self.assertTrue(studiesLib.sameAcquisition("2023-12-19T09:40:30.976", "2023-12-19T09:40:32.165"))
+        self.assertFalse(studiesLib.sameAcquisition("2023-12-19T09:40:30", "2023-12-19T13:10:00"))
+        self.assertEqual(studiesLib.replacedSummedStatics([
+            {"id": "tomo", "acquisition": "2023-12-19T09:40:32.165", "summed": False},
+            {"id": "gate", "acquisition": "2023-12-19T09:40:30.976", "summed": True}]), {"gate"})
+
+        # Not SPECT / PET (screen captures...): role None, not Other
+        capture = slicer.util.addVolumeFromArray(gate * 3, name="Stress QPS screen capture")
+        capture.SetAttribute("DICOM.Modality", "SC")
+        found = {study.name: study for study in studiesLib.scanStudies()}
+        self.assertEqual(found[capture.GetName()].role, studiesLib.EXCLUDED_ROLE)
+        self.assertTrue(studiesLib.isExcluded(capture))
+        self.assertEqual(studiesLib.studyRole(capture), (studiesLib.EXCLUDED_ROLE, True))
+        self.assertEqual(studiesLib.modality(sgate), "")
+        sgate.SetAttribute("SPECTRecon.SourceFile", "gated.dcm")
+        self.assertEqual(studiesLib.modality(sgate), "NM")
         self.delayDisplay("Studies test passed")
 
     def test_DualLayout(self):

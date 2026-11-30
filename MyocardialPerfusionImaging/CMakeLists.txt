@@ -19,6 +19,8 @@ set(MODULE_PYTHON_SCRIPTS
   ${MODULE_NAME}Lib/case.py
   ${MODULE_NAME}Lib/widgets.py
   ${MODULE_NAME}Lib/dicomexport.py
+  ${MODULE_NAME}Lib/reportpdf.py
+  ${MODULE_NAME}Lib/report.py
   ${MODULE_NAME}Lib/toolbar.py
   ${MODULE_NAME}Lib/parameters.py
   )
@@ -27,6 +29,7 @@ set(MODULE_PYTHON_RESOURCES
   Resources/Icons/${MODULE_NAME}.png
   Resources/Images/banner.jpg
   Resources/Images/logo.png
+  Resources/Images/report_banner.png
   Resources/Castor/handoff.json
   )
 

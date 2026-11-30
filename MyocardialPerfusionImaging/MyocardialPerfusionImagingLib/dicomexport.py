@@ -10,7 +10,8 @@
   the scene; only Slicer reads it, and some PACS, routers and anonymisers drop private tags.
 
 DICOM objects are written to a chosen folder and added to Slicer's DICOM database (from there they can be sent to a
-PACS with the DICOM browser). They are filed under the study of the active study (else any study of the exam) that
+PACS with the DICOM browser), or to Castor when the Castor DICOM Browser is in use. Every DICOM save asks for the
+series name first, with a default such as "Tarvos Scene - 30.11.26 23.04". The DICOM report is report.py. They are filed under the study of the active study (else any study of the exam) that
 came from DICOM; without one, under the case name and ID with a study UID kept on the MPI session node, so every
 export of the scene lands in one study.
 The pure functions at the top (PPM decoding, the Secondary Capture dataset) need numpy and pydicom only.
@@ -32,6 +33,9 @@ MANUFACTURER = "Tarvos (3D Slicer)"
 SECONDARY_CAPTURE_STORAGE = "1.2.840.10008.5.1.4.1.1.7"
 SCREEN_SERIES_NUMBER = 951
 SCENE_SERIES_NUMBER = 952
+REPORT_SERIES_NUMBER = 953
+SERIES_NAME_PROGRAM = "Tarvos"            # default series names: "Tarvos Scene - 30.11.26 23.04"
+SERIES_NAME_TIME_FORMAT = "%d.%m.%y %H.%M"
 SETTING_DICOM_FOLDER = "MyocardialPerfusionImaging/DicomExportFolder"
 SETTING_SCENE_FOLDER = "MyocardialPerfusionImaging/SceneFolder"
 SETTING_SCREENSHOT_FOLDER = "MyocardialPerfusionImaging/ScreenshotFolder"
@@ -166,6 +170,18 @@ def stamp():
     return datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
 
 
+def cleanSeriesName(text):
+    """A series description DICOM accepts: one line, no backslash, at most 64 characters."""
+    text = " ".join(str(text or "").replace("\\", "/").split())
+    return text[:64].rstrip()
+
+
+def defaultSeriesName(what, now=None):
+    """'Tarvos Screenshot - 30.11.26 23.04'."""
+    now = now or datetime.datetime.now()
+    return cleanSeriesName(f"{SERIES_NAME_PROGRAM} {what} - {now.strftime(SERIES_NAME_TIME_FORMAT)}")
+
+
 # --- Reference study and its patient --------------------------------------------------------------------------
 
 def _slicer():
@@ -292,7 +308,27 @@ def caseLabel():
     return safeName(patientId or name)
 
 
+def addToCastor(paths):
+    """Castor DICOM Browser installed and in use: the files go into Castor (copied; sent on to a paired Pollux when
+    set there). False without Castor (or when it is switched off): the Slicer DICOM database is used as before."""
+    try:
+        import CastorDICOMBrowser
+    except ImportError:
+        return False
+    save = getattr(CastorDICOMBrowser, "saveDicomFiles", None)
+    if save is None:
+        return False
+    try:
+        return save(list(paths), "Tarvos") is not None
+    except Exception as e:
+        logging.warning(f"MPI export: Castor could not take the files ({e}); adding them to the DICOM database")
+        return False
+
+
 def addToDatabase(path):
+    """True (or "Castor" when Castor took it) when the file was added to a DICOM database."""
+    if addToCastor([path]):
+        return "Castor"
     slicer = _slicer()
     try:
         if slicer.dicomDatabase is not None and slicer.dicomDatabase.isOpen:
@@ -364,7 +400,7 @@ def _layoutName():
 
 # --- Exports ----------------------------------------------------------------------------------------------------
 
-def exportScreen(folder):
+def exportScreen(folder, seriesName=None):
     """The screen as DICOM Secondary Capture (one instance per window) in folder. Returns (paths, reference node or
     None, added to the database)."""
     from pydicom.uid import generate_uid
@@ -373,20 +409,49 @@ def exportScreen(folder):
         raise ExportError("The views could not be captured.")
     tags, _, reference = exportTags()
     seriesUid = generate_uid()
-    description = f"Tarvos {_layoutName()} screen"
+    description = seriesName or f"Tarvos {_layoutName()} screen"
     base = f"Tarvos_screen_{caseLabel()}_{stamp()}"
-    paths, added = [], True
+    paths = []
     for number, (caption, image) in enumerate(grabs, start=1):
         dataset = secondaryCaptureDataset(imagePixels(image), tags, seriesUid, number, description,
                                           f"{caption}: screen capture of 3D Slicer, Tarvos {_layoutName()}")
         path = os.path.join(folder, f"{base}_{number}.dcm" if len(grabs) > 1 else f"{base}.dcm")
         writeDataset(dataset, path)
         paths.append(path)
-        added = addToDatabase(path) and added
+    added = "Castor" if addToCastor(paths) else all([addToDatabase(path) for path in paths])
     return paths, reference, added
 
 
-def exportScene(folder):
+def _isAscii(value):
+    try:
+        str(value).encode("ascii")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
+def _splitTags(tags):
+    """(tags safe on a command line: plain ASCII, the others) of a {keyword: text} dict."""
+    plain, text = {}, {}
+    for key, value in tags.items():
+        (plain if _isAscii(value) else text)[key] = value
+    return plain, text
+
+
+def _setTextTags(path, text):
+    """Writes {keyword: text} into a DICOM file as UTF-8 (SpecificCharacterSet ISO_IR 192)."""
+    import pydicom
+    from pydicom.datadict import dictionary_VR, tag_for_keyword
+    dataset = pydicom.dcmread(path)
+    dataset.SpecificCharacterSet = "ISO_IR 192"
+    for key, value in text.items():
+        tag = tag_for_keyword(key)
+        if tag is not None:
+            dataset.add_new(tag, dictionary_VR(tag), str(value))
+    dataset.save_as(path)
+
+
+def exportScene(folder, seriesName=None):
     """The whole scene as a Slicer Data Bundle DICOM file in folder. Returns ([path], reference node or None, added
     to the database)."""
     import DICOMLib
@@ -397,11 +462,18 @@ def exportScene(folder):
     tags["Manufacturer"] = MANUFACTURER
     work = tempfile.mkdtemp("", "TarvosScene", slicer.app.temporaryPath)
     try:
-        exporter = DICOMLib.DICOMExportScene(fileName, work)
-        exporter.optionalTags = tags
-        exporter.seriesDescription = "Tarvos scene"
+        # No reference file for Slicer's exporter: it reads the dcmdump of a reference as UTF-8 and fails on
+        # other character sets (e.g. Turkish letters in ISO-8859-9). Its own template is UTF-8; only plain ASCII
+        # values go through the command line, the rest is written into the file with pydicom afterwards.
+        plain, text = _splitTags(tags)
+        description = seriesName or "Tarvos scene"
+        exporter = DICOMLib.DICOMExportScene(None, work)
+        exporter.optionalTags = plain
+        exporter.seriesDescription = description if _isAscii(description) else "Slicer Data Bundle"
         if not exporter.export() or not exporter.sdbFile or not os.path.exists(exporter.sdbFile):
             raise ExportError("Slicer could not write the scene bundle (see the log).")
+        text["SeriesDescription"] = description
+        _setTextTags(exporter.sdbFile, text)
         path = os.path.join(folder, f"Tarvos_scene_{caseLabel()}_{stamp()}.dcm")
         shutil.copyfile(exporter.sdbFile, path)
     finally:
@@ -449,8 +521,11 @@ def _report(what, paths, reference, added):
         lines.append(f"Filed under the patient and study of '{reference.GetName()}'.")
     else:
         lines.append("No study was loaded from DICOM: filed under the case name and ID, in a study of its own.")
-    lines.append("Added to the DICOM database (DICOM browser: send it to a PACS from there)." if added
-                 else "Not added to the DICOM database.")
+    if added == "Castor":
+        lines.append("Added to Castor (sent on to Pollux when Castor is set to; send it to a PACS from Castor).")
+    else:
+        lines.append("Added to the DICOM database (DICOM browser: send it to a PACS from there)." if added
+                     else "Not added to the DICOM database.")
     lines.append("Another folder: Save > Choose DICOM folder...")
     slicer.util.infoDisplay("\n".join(lines), windowTitle="Saved as DICOM")
 
@@ -475,22 +550,54 @@ def _run(title, function):
     return result
 
 
-def _runDicom(what, function):
+def askSeriesName(title, what):
+    """The series name the user typed (the default when left empty), or None when cancelled."""
+    import qt
+    slicer = _slicer()
+    default = defaultSeriesName(what)
+    dialog = qt.QInputDialog(slicer.util.mainWindow())
+    dialog.setWindowTitle(title)
+    dialog.setLabelText("Series name (series description):")
+    dialog.setTextValue(default)
+    dialog.resize(max(dialog.sizeHint.width(), 460), dialog.sizeHint.height())
+    if not dialog.exec_():
+        return None
+    return cleanSeriesName(dialog.textValue()) or default
+
+
+def _runDicom(what, function, seriesName=None, nameWhat=None):
+    """Asks the series name (unless given), then saves with function(folder, seriesName)."""
+    title = f"Save {what.lower()} as DICOM"
+    seriesName = seriesName or askSeriesName(title, nameWhat or what)
+    if not seriesName:
+        return None
     folder = dicomFolder()
     if not folder:
         return None
-    result = _run(f"Save {what.lower()} as DICOM", lambda: function(folder))
+    result = _run(title, lambda: function(folder, seriesName))
     if result is not None:
         _report(what, *result)
     return result
 
 
-def saveScreenAsDicom():
-    return _runDicom("Screen", exportScreen)
+def saveScreenAsDicom(seriesName=None):
+    return _runDicom("Screen", exportScreen, seriesName, nameWhat="Screenshot")
 
 
-def saveSceneAsDicom():
-    return _runDicom("Scene", exportScene)
+def saveSceneAsDicom(seriesName=None):
+    return _runDicom("Scene", exportScene, seriesName)
+
+
+def castorSave(kind, seriesName):
+    """Castor DICOM Browser's toolbar (handoff.json "save"): the scene and the screen saved the Tarvos way (the
+    Monitor 2 window too), with the series name Castor asked for. Not used without Castor."""
+    if kind == "scene":
+        saveSceneAsDicom(seriesName)
+        return True
+    if kind == "screenshot":
+        saveScreenAsDicom(seriesName)
+        return True
+    return False
 
 
 def _askSaveFile(title, settingKey, fileName, fileFilter):
