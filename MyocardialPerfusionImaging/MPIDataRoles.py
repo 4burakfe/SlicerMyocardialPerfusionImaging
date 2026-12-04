@@ -379,7 +379,7 @@ class MPIDataRolesWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
                 nameItem.setToolTip(node.GetName())
                 table.setItem(row, 0, nameItem)
 
-                roleCombo = qt.QComboBox()
+                roleCombo = ctk.ctkComboBox()
                 roleCombo.addItems(list(studiesLib.ROLES))
                 roleCombo.setCurrentIndex(studiesLib.ROLES.index(study.role))
                 font = roleCombo.font
@@ -389,7 +389,7 @@ class MPIDataRolesWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
                 roleCombo.connect("activated(int)", lambda index, r=row: self.onStudyRoleChanged(r, index))
                 table.setCellWidget(row, 1, roleCombo)
 
-                gatedCombo = qt.QComboBox()
+                gatedCombo = ctk.ctkComboBox()
                 gatedCombo.addItem("None", "")
                 for sequence in sequences:
                     gatedCombo.addItem(sequence.GetName(), sequence.GetID())

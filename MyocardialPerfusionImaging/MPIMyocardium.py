@@ -563,7 +563,7 @@ class MPIMyocardiumWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.anglesSpin.toolTip = "Rays around the long axis"
         form.addRow("Rays around the axis:", self.anglesSpin)
 
-        self.fitCombo = qt.QComboBox()
+        self.fitCombo = ctk.ctkComboBox()
         for text, value in (studiesLib.AUTO_FIT,) + wallLib.WALL_FITS:
             self.fitCombo.addItem(text, value)
         self.fitCombo.setCurrentIndex(max(0, self.fitCombo.findData("auto")))
@@ -599,7 +599,7 @@ class MPIMyocardiumWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
                                         "The apex is kept consistent around the axis at any value.")
         form.addRow("Surface smoothing:", self.smoothingSlider)
 
-        self.baseMethodCombo = qt.QComboBox()
+        self.baseMethodCombo = ctk.ctkComboBox()
         for text, value in wallLib.BASE_METHODS:
             self.baseMethodCombo.addItem(text, value)
         self.baseMethodCombo.setCurrentIndex(max(0, self.baseMethodCombo.findData(defaults["baseMethod"])))

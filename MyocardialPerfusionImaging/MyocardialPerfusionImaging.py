@@ -40,7 +40,7 @@ MyocardialPerfusionImagingLib.reloadInDeveloperMode()
 from MyocardialPerfusionImagingLib import session  # noqa: E402
 from MyocardialPerfusionImagingLib import studies as studiesLib  # noqa: E402
 from MyocardialPerfusionImagingLib import views  # noqa: E402
-from MyocardialPerfusionImagingLib.widgets import breakable, narrowLabel, styleButton  # noqa: E402
+from MyocardialPerfusionImagingLib.widgets import breakable, fitPanel, narrowLabel, styleButton  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Settings of this file: edit the values here. A value shown in Advanced parameters takes the one here as its
@@ -260,6 +260,8 @@ class MyocardialPerfusionImagingWidget(ScriptedLoadableModuleWidget, VTKObservat
         if self.stack.indexOf(widget) < 0:
             self.stack.addWidget(widget)
         self.stack.setCurrentWidget(widget)
+        # long volume / segment names may not widen the capped panel (labels wrap, combo boxes elide with ...)
+        fitPanel(widget)
         for index in reversed(range(self.stack.count)):
             page = self.stack.widget(index)
             if page is not widget:

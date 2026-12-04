@@ -1600,7 +1600,7 @@ class MPIProcessingWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.laneLabel = qt.QLabel("Editing:")
         form.addRow(self.laneLabel, self.laneRow)
 
-        self.colormapCombo = qt.QComboBox()
+        self.colormapCombo = ctk.ctkComboBox()
         self.colormapCombo.addItems([label for label, _ in COLORMAPS])
         form.addRow("Color map:", self.colormapCombo)
 
@@ -1738,7 +1738,7 @@ class MPIProcessingWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
                                       "so thicker slices are smoother and fewer.")
         outForm.addRow("Slice thickness:", self.thicknessSpin)
 
-        self.interpolationCombo = qt.QComboBox()
+        self.interpolationCombo = ctk.ctkComboBox()
         for mode in INTERPOLATION_MODES:
             self.interpolationCombo.addItem(INTERPOLATION_LABELS[mode], mode)
         self.interpolationCombo.setCurrentIndex(INTERPOLATION_MODES.index(DEFAULT_INTERPOLATION))

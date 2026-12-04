@@ -360,7 +360,7 @@ class MPIGatedQCWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         section.text = "Frames"
         self.layout.addWidget(section)
         form = qt.QFormLayout(section)
-        self.colormapCombo = qt.QComboBox()
+        self.colormapCombo = ctk.ctkComboBox()
         self.colormapCombo.addItems([label for label, _ in COLORMAPS])
         form.addRow("Color map:", self.colormapCombo)
         self.windowRange = ctk.ctkRangeWidget()
@@ -372,7 +372,7 @@ class MPIGatedQCWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.windowRange.toolTip = ("Color window in % of the maximum in each frame's myocardium (a frame not "
                                     "segmented: the hottest voxel near the LV)")
         form.addRow("Window:", self.windowRange)
-        self.normalizationCombo = qt.QComboBox()
+        self.normalizationCombo = ctk.ctkComboBox()
         for text, value, _, _ in FRAME_SCALES:
             self.normalizationCombo.addItem(text, value)
         self.normalizationCombo.toolTip = ("All frames together: one color scale for every frame, so count changes "
@@ -396,7 +396,7 @@ class MPIGatedQCWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         advanced.collapsed = True
         self.layout.addWidget(advanced)
         advancedForm = qt.QFormLayout(advanced)
-        self.segmentationCombo = qt.QComboBox()
+        self.segmentationCombo = ctk.ctkComboBox()
         for text, value in wallLib.GATE_SEGMENTATIONS:
             self.segmentationCombo.addItem(text, value)
         self.segmentationCombo.setCurrentIndex(
@@ -421,7 +421,7 @@ class MPIGatedQCWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.valveShiftSpin.setSuffix(" mm")
         self.valveShiftSpin.toolTip = "How far the valve plane of a frame may move from the static one (base descent)"
         advancedForm.addRow("Valve plane limit:", self.valveShiftSpin)
-        self.valveCycleCombo = qt.QComboBox()
+        self.valveCycleCombo = ctk.ctkComboBox()
         for text, value in wallLib.GATE_VALVE_CYCLES:
             self.valveCycleCombo.addItem(text, value)
         self.valveCycleCombo.setCurrentIndex(
@@ -433,7 +433,7 @@ class MPIGatedQCWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
             "rim does not jump; the base descent from ED to ES is kept. Each frame's own: the height found in "
             "the frame")
         advancedForm.addRow("Valve plane over the cycle:", self.valveCycleCombo)
-        self.fitCombo = qt.QComboBox()
+        self.fitCombo = ctk.ctkComboBox()
         for text, value in (studiesLib.AUTO_FIT,) + wallLib.GATE_FITS:
             self.fitCombo.addItem(text, value)
         self.fitCombo.setCurrentIndex(max(0, self.fitCombo.findData("auto")))
@@ -454,7 +454,7 @@ class MPIGatedQCWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.fitPullSlider.toolTip = ("How far a traced ray is pulled from its own count peak to the fit: 1 the fit, "
                                       "0 its own peak (the rays without a wall always take the fit)")
         advancedForm.addRow("Smoothing (pull to the fit):", self.fitPullSlider)
-        self.volumeCombo = qt.QComboBox()
+        self.volumeCombo = ctk.ctkComboBox()
         for text, value in wallLib.GATE_VOLUMES:
             self.volumeCombo.addItem(text, value)
         self.volumeCombo.setCurrentIndex(

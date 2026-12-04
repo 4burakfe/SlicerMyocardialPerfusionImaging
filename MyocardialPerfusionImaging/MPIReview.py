@@ -189,10 +189,10 @@ class MPIReviewWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.layout.addWidget(section)
         form = qt.QFormLayout(section)
 
-        self.colormapCombo = qt.QComboBox()
+        self.colormapCombo = ctk.ctkComboBox()
         self.colormapCombo.addItems([label for label, _ in COLORMAPS])
         form.addRow("Color map:", self.colormapCombo)
-        self.normalizationCombo = qt.QComboBox()
+        self.normalizationCombo = ctk.ctkComboBox()
         for text, value in NORMALIZATIONS:
             self.normalizationCombo.addItem(text, value)
         self.normalizationCombo.toolTip = NORMALIZATION_TIP + " (each study on its own)"
@@ -273,7 +273,7 @@ class MPIReviewWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
             "values are lower uptake at stress (ischemia)", *DIFF_WINDOW)
         polarForm.addRow("Difference:", self.diffWindowRange)
         overlayRow = qt.QHBoxLayout()
-        self.overlayCombo = qt.QComboBox()
+        self.overlayCombo = ctk.ctkComboBox()
         for text, value in OVERLAY_CHOICES:
             self.overlayCombo.addItem(text, value)
         self.overlayCombo.toolTip = ("Regions drawn on the polar maps and the 3D uptake views: the coronary "

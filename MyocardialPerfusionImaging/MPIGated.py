@@ -141,7 +141,7 @@ DEFAULT_REPRESENTATION = "surface"
 WALL_COLOR_MODES = (("Perfusion", "perfusion"), ("Wall motion", "motion"), ("Constant color", "constant"))
 DEFAULT_WALL_COLOR_MODE = "perfusion"
 WALL_COLOR = (0.40, 0.30, 1.0)     # beating wall in "Constant color"
-WALL_OPACITY = 0.5                  # beating wall in the 3D view
+WALL_OPACITY = 0.35                  # beating wall in the 3D view
 GHOST_OPACITY = 0.03                # ED reference (drawn on top, so it need not be opaque)
 GHOST_REPRESENTATION = "wireframe"
 GHOST_COLOR = (1.0, 1.0, 1.0)       # ED reference points: white on every color map
@@ -472,10 +472,10 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         section.text = "Slices"
         self.layout.addWidget(section)
         form = qt.QFormLayout(section)
-        self.colormapCombo = qt.QComboBox()
+        self.colormapCombo = ctk.ctkComboBox()
         self.colormapCombo.addItems([label for label, _ in COLORMAPS])
         form.addRow("Color map:", self.colormapCombo)
-        self.normalizationCombo = qt.QComboBox()
+        self.normalizationCombo = ctk.ctkComboBox()
         for text, value in NORMALIZATIONS:
             self.normalizationCombo.addItem(text, value)
         self.normalizationCombo.toolTip = (NORMALIZATION_TIP + ". The slices: of the frames' myocardium (each "
@@ -486,7 +486,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
             "Color window (min - max) of the slices in % of the maximum in the myocardium of the hottest frame "
             "(or of each frame's own, see Scale); a frame not segmented: its hottest voxel near the LV")
         form.addRow("Window:", self.windowRange)
-        self.scaleCombo = qt.QComboBox()
+        self.scaleCombo = ctk.ctkComboBox()
         for text, value, _, _ in FRAME_SCALES:
             self.scaleCombo.addItem(text, value)
         self.scaleCombo.toolTip = ("All frames together: one color scale for every frame of a study, so the count "
@@ -576,7 +576,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.thickeningViewCombo = self._mapViewCombo(
             "wall thickening", " (a count ratio per pixel is noisy: the segment or wall means read steadier)")
         polarForm.addRow("Thickening map:", self.thickeningViewCombo)
-        self.thickeningSourceCombo = qt.QComboBox()
+        self.thickeningSourceCombo = ctk.ctkComboBox()
         for text, value in wallLib.THICKENING_SOURCES:
             self.thickeningSourceCombo.addItem(text, value)
         self.thickeningSourceCombo.toolTip = (
@@ -605,7 +605,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         polarForm.addRow("Motion window:", self.motionRange)
         self.motionViewCombo = self._mapViewCombo("wall motion")
         polarForm.addRow("Motion map:", self.motionViewCombo)
-        self.motionReferenceCombo = qt.QComboBox()
+        self.motionReferenceCombo = ctk.ctkComboBox()
         for text, value in wallLib.MOTION_REFERENCES:
             self.motionReferenceCombo.addItem(text, value)
         self.motionReferenceCombo.toolTip = (
@@ -626,7 +626,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         polarForm.addRow("Regional EF window:", self.efRange)
         self.efViewCombo = self._mapViewCombo("regional EF")
         polarForm.addRow("Regional EF map:", self.efViewCombo)
-        self.efReferenceCombo = qt.QComboBox()
+        self.efReferenceCombo = ctk.ctkComboBox()
         for text, value in wallLib.MOTION_REFERENCES:
             self.efReferenceCombo.addItem(text, value)
         self.efReferenceCombo.setCurrentIndex(max(0, self.efReferenceCombo.findData(DEFAULT_EF_REFERENCE)))
@@ -639,7 +639,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
             "(a 4 mm shift changes them by tens of %). Fixed: the static fit's LV center and axis. Myocardium mass "
             "center and base center: as for the wall motion")
         polarForm.addRow("Regional EF reference:", self.efReferenceCombo)
-        self.efCutCombo = qt.QComboBox()
+        self.efCutCombo = ctk.ctkComboBox()
         for text, value in wallLib.REGIONAL_EF_CUTS:
             self.efCutCombo.addItem(text, value)
         self.efCutCombo.setCurrentIndex(max(0, self.efCutCombo.findData(DEFAULT_EF_CUT)))
@@ -652,7 +652,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
             "descent is shared along the rings, and cones from the LV center on the apex")
         polarForm.addRow("Regional EF cut:", self.efCutCombo)
         overlayRow = qt.QHBoxLayout()
-        self.overlayCombo = qt.QComboBox()
+        self.overlayCombo = ctk.ctkComboBox()
         for text, value in OVERLAY_CHOICES:
             self.overlayCombo.addItem(text, value)
         self.overlayCombo.toolTip = ("Segmentation drawn on the per pixel polar maps: the coronary territories, the "
@@ -672,19 +672,19 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         threeD.text = "3D wall"
         self.layout.addWidget(threeD)
         threeDForm = qt.QFormLayout(threeD)
-        self.representationCombo = qt.QComboBox()
+        self.representationCombo = ctk.ctkComboBox()
         for text, value in REPRESENTATIONS:
             self.representationCombo.addItem(text, value)
         self.representationCombo.setCurrentIndex(max(0, self.representationCombo.findData(DEFAULT_REPRESENTATION)))
         self.representationCombo.toolTip = "How the 3D wall is drawn: surface, wireframe or points"
         threeDForm.addRow("Display:", self.representationCombo)
-        self.wallColormapCombo = qt.QComboBox()
+        self.wallColormapCombo = ctk.ctkComboBox()
         self.wallColormapCombo.addItems([label for label, _ in COLORMAPS])
         self.wallColormapCombo.setCurrentIndex(max(0, self.wallColormapCombo.findText(DEFAULT_WALL_COLORMAP)))
         self.wallColormapCombo.toolTip = "Color map of the 3D wall (the slices and polar maps have their own)"
         threeDForm.addRow("Color map:", self.wallColormapCombo)
         colorRow = qt.QHBoxLayout()
-        self.wallColorModeCombo = qt.QComboBox()
+        self.wallColorModeCombo = ctk.ctkComboBox()
         for text, value in WALL_COLOR_MODES:
             self.wallColorModeCombo.addItem(text, value)
         self.wallColorModeCombo.setCurrentIndex(max(0, self.wallColorModeCombo.findData(DEFAULT_WALL_COLOR_MODE)))
@@ -710,7 +710,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
         self.ghostCheck.toolTip = "The ED wall in white, drawn over the beating wall"
         threeDForm.addRow("Show:", self.ghostCheck)
         ghostRow = qt.QHBoxLayout()
-        self.ghostRepresentationCombo = qt.QComboBox()
+        self.ghostRepresentationCombo = ctk.ctkComboBox()
         for text, value in REPRESENTATIONS:
             self.ghostRepresentationCombo.addItem(text, value)
         self.ghostRepresentationCombo.setCurrentIndex(
@@ -1794,7 +1794,7 @@ class MPIGatedWidget(ScriptedLoadableModuleWidget, VTKObservationMixin):
                     self.refreshFunctionPolar(slot, data, tags[kind], kind, table, title)
 
     def _mapViewCombo(self, name, extra=""):
-        combo = qt.QComboBox()
+        combo = ctk.ctkComboBox()
         for text, value in MAP_VIEWS:
             combo.addItem(text, value)
         combo.setCurrentIndex(max(0, combo.findData(DEFAULT_MAP_VIEW)))

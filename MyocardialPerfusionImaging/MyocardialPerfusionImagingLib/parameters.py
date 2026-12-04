@@ -593,7 +593,7 @@ class ParameterPanel:
             w.connect("toggled(bool)", lambda _: self._edited(p))
             return w, (lambda: bool(w.checked)), (lambda v: setattr(w, "checked", bool(v)))
         if p.kind == "choice":
-            w = qt.QComboBox()
+            w = ctk.ctkComboBox()   # elides a long item with ... (widgets.fitPanel)
             for text, value in p.choices:
                 w.addItem(text, value)
             w.connect("currentIndexChanged(int)", lambda _: self._edited(p))
@@ -742,7 +742,7 @@ def _controlKind(widget):
         return "range"
     if name == "ctkColorPickerButton":
         return "color"
-    if name == "QComboBox":
+    if name in ("QComboBox", "ctkComboBox"):   # the panels use ctkComboBox (elided items)
         return "combo"
     if name in ("QCheckBox", "QPushButton", "QRadioButton", "QToolButton"):
         return "checked"
